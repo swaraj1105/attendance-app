@@ -126,11 +126,6 @@ export default function Dashboard() {
     const savedBlocks = localStorage.getItem("blockAttend_blocks");
     
     if (savedStudents) setStudents(JSON.parse(savedStudents));
-    else {
-      const dummyStudents = [{ id: "1", name: "Rahul Sharma", wallet: "0x123..." }];
-      setStudents(dummyStudents);
-      localStorage.setItem("blockAttend_students", JSON.stringify(dummyStudents));
-    }
 
     if (savedClasses) setClasses(JSON.parse(savedClasses));
     else {
