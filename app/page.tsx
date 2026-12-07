@@ -1,14 +1,14 @@
 "use client";
 import { useState, useEffect } from "react";
-import { ethers } from "ethers";
+import { ethers, type Eip1193Provider } from "ethers";
 import { Html5QrcodeScanner } from "html5-qrcode";
 import { QRCodeCanvas } from "qrcode.react";
 import { 
+  type LucideIcon,
   LayoutDashboard, 
   CheckCircle, 
   Users, 
   Settings, 
-  Wallet, 
   Box, 
   Activity,
   Plus,
@@ -37,7 +37,7 @@ import {
 // --- GLOBAL CONFIG ---
 declare global {
   interface Window {
-    ethereum?: any;
+    ethereum?: Eip1193Provider;
   }
 }
 
@@ -81,7 +81,6 @@ export default function Dashboard() {
   const [newTeacherName, setNewTeacherName] = useState("");
 
   // QR State
-  const [scanResult, setScanResult] = useState<string | null>(null);
   const [isScannerActive, setIsScannerActive] = useState(false);
 
   // --- CHART STATE ---
@@ -223,6 +222,7 @@ export default function Dashboard() {
         await new Promise(r => setTimeout(r, 800));
       } else {
         setStatus("⛏️ Mining Block to Chain...");
+        if (!window.ethereum) throw new Error("MetaMask not found");
         const provider = new ethers.BrowserProvider(window.ethereum);
         const signer = await provider.getSigner();
         const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
@@ -260,7 +260,6 @@ export default function Dashboard() {
   }, [activeTab, isScannerActive]);
 
   const handleScanSuccess = async (decodedText: string) => {
-    setScanResult(decodedText);
     try {
         const data = JSON.parse(decodedText);
         if(data.wallet) {
@@ -270,7 +269,7 @@ export default function Dashboard() {
                  await processAttendance(data.wallet, targetClass, "Present", new Date().toISOString().split('T')[0]);
             }
         }
-    } catch (e) {
+    } catch {
         if(decodedText.startsWith("0x")) {
              const targetClass = selectedClassId || (classes[0] ? classes[0].id : "");
              if(confirm(`Scanned Wallet: ${decodedText}\nMark Present?`)) {
@@ -282,7 +281,7 @@ export default function Dashboard() {
     }
   };
 
-  const SidebarItem = ({ id, icon: Icon, label }: any) => (
+  const SidebarItem = ({ id, icon: Icon, label }: { id: string; icon: LucideIcon; label: string }) => (
     <button 
       onClick={() => { setActiveTab(id); setIsMobileMenuOpen(false); }} 
       className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${activeTab === id ? "bg-cyan-500/10 text-cyan-400 border border-cyan-500/20" : "text-slate-400 hover:text-white"}`}
