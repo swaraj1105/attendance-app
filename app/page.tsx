@@ -49,6 +49,14 @@ const ABI = [
   "function getAttendanceCount(address _student) external view returns (uint256)"
 ];
 
+// Today's date (YYYY-MM-DD) in the user's own time zone.
+// toISOString() uses UTC, which gives the wrong day for several hours each day (e.g. before 5:30 AM in India).
+const todayLocal = () => {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
 // --- TYPES ---
 type Student = { id: string; name: string; wallet: string };
 type ClassItem = { id: string; name: string; teacher: string; schedule: string };
@@ -72,7 +80,7 @@ export default function Dashboard() {
   const [selectedStudentWallet, setSelectedStudentWallet] = useState("");
   const [selectedClassId, setSelectedClassId] = useState("");
   const [attendanceStatus, setAttendanceStatus] = useState("Present");
-  const [attendanceDate, setAttendanceDate] = useState(new Date().toISOString().split('T')[0]);
+  const [attendanceDate, setAttendanceDate] = useState(todayLocal());
   
   // New Entry Inputs
   const [newStudentName, setNewStudentName] = useState("");
@@ -129,7 +137,7 @@ export default function Dashboard() {
 
     recentBlocks.forEach(block => {
       if (block.status === "Present" || block.status === "Late") {
-        const dateObj = new Date(block.date);
+        const dateObj = new Date(`${block.date}T00:00:00`); // local midnight, so the weekday matches the saved date
         if (!isNaN(dateObj.getTime())) {
           const dayName = days[dateObj.getDay()];
           if (counts[dayName] !== undefined) counts[dayName]++;
@@ -200,7 +208,7 @@ export default function Dashboard() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
-    link.setAttribute("download", `BlockAttend_Report_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute("download", `BlockAttend_Report_${todayLocal()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -212,7 +220,7 @@ export default function Dashboard() {
     const classObj = classes.find(c => c.id === classId);
     const sName = studentObj ? studentObj.name : "QR Scanned Student";
     const cName = classObj ? classObj.name : "Unknown Class";
-    const finalDate = dateOverride || new Date().toISOString().split('T')[0];
+    const finalDate = dateOverride || todayLocal();
 
     setLoading(true);
     try {
@@ -266,7 +274,7 @@ export default function Dashboard() {
             const targetClass = selectedClassId || (classes[0] ? classes[0].id : "");
             if(!targetClass) return alert("Please create a class first!");
             if(confirm(`Found Student: ${data.name || "Unknown"}\nWallet: ${data.wallet}\n\nMark Present for TODAY?`)) {
-                 await processAttendance(data.wallet, targetClass, "Present", new Date().toISOString().split('T')[0]);
+                 await processAttendance(data.wallet, targetClass, "Present", todayLocal());
             }
         }
     } catch {
@@ -371,7 +379,7 @@ export default function Dashboard() {
                 <div className="absolute right-0 bottom-0 p-4 opacity-10 group-hover:opacity-20 group-hover:scale-110 transition-all"><Activity size={64} className="text-cyan-400" /></div>
               </div>
               <div className="bg-slate-800 p-6 rounded-2xl border border-slate-700 relative overflow-hidden group hover:border-green-500/50 transition-all">
-                <div className="relative z-10"><div className="text-slate-400 text-xs uppercase tracking-wider font-bold mb-1">Present Today</div><div className="text-3xl font-black text-green-400">{recentBlocks.filter(b => b.date === new Date().toISOString().split('T')[0] && b.status === 'Present').length}</div></div>
+                <div className="relative z-10"><div className="text-slate-400 text-xs uppercase tracking-wider font-bold mb-1">Present Today</div><div className="text-3xl font-black text-green-400">{recentBlocks.filter(b => b.date === todayLocal() && b.status === 'Present').length}</div></div>
                 <div className="absolute right-0 bottom-0 p-4 opacity-10 group-hover:opacity-20 group-hover:scale-110 transition-all"><CheckCircle size={64} className="text-green-400" /></div>
               </div>
             </div>
