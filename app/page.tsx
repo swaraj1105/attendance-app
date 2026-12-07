@@ -1,64 +1,511 @@
-import Image from "next/image";
+"use client";
+import { useState, useEffect } from "react";
+import { ethers } from "ethers";
+import { Html5QrcodeScanner } from "html5-qrcode";
+import { QRCodeCanvas } from "qrcode.react";
+import { 
+  LayoutDashboard, 
+  CheckCircle, 
+  Users, 
+  Settings, 
+  Wallet, 
+  Box, 
+  Activity,
+  Plus,
+  BookOpen,
+  Trash2,
+  Layers,
+  GraduationCap,
+  Clock,
+  XCircle,
+  QrCode,
+  Camera,
+  FileSpreadsheet,
+  CalendarDays,
+  Menu,    // NEW: Hamburger Menu
+  X        // NEW: Close Icon
+} from "lucide-react";
+import { 
+  LineChart, 
+  Line, 
+  XAxis, 
+  Tooltip, 
+  ResponsiveContainer,
+  CartesianGrid
+} from 'recharts';
 
-export default function Home() {
+// --- GLOBAL CONFIG ---
+declare global {
+  interface Window {
+    ethereum?: any;
+  }
+}
+
+// 🔴🔴🔴 PASTE YOUR CONTRACT ADDRESS BELOW 🔴🔴🔴
+const CONTRACT_ADDRESS = "0xE184132e7cFD645c01a0CeC8Cd88d8D943D02D18"; 
+
+const ABI = [
+  "function markAttendance(address _student) external",
+  "function getAttendanceCount(address _student) external view returns (uint256)"
+];
+
+// --- TYPES ---
+type Student = { id: string; name: string; wallet: string };
+type ClassItem = { id: string; name: string; teacher: string; schedule: string };
+type LocalRecord = { studentName: string; className: string; hash: string; date: string; status: string };
+
+export default function Dashboard() {
+  const [activeTab, setActiveTab] = useState("dashboard");
+  const [walletAddress, setWalletAddress] = useState("");
+  const [status, setStatus] = useState("");
+  const [loading, setLoading] = useState(false);
+  
+  // NEW: Mobile Menu State
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  
+  // --- DATA STATE ---
+  const [students, setStudents] = useState<Student[]>([]);
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [recentBlocks, setRecentBlocks] = useState<LocalRecord[]>([]);
+  
+  // Inputs
+  const [selectedStudentWallet, setSelectedStudentWallet] = useState("");
+  const [selectedClassId, setSelectedClassId] = useState("");
+  const [attendanceStatus, setAttendanceStatus] = useState("Present");
+  const [attendanceDate, setAttendanceDate] = useState(new Date().toISOString().split('T')[0]);
+  
+  // New Entry Inputs
+  const [newStudentName, setNewStudentName] = useState("");
+  const [newStudentWallet, setNewStudentWallet] = useState("");
+  const [newClassName, setNewClassName] = useState("");
+  const [newTeacherName, setNewTeacherName] = useState("");
+
+  // QR State
+  const [scanResult, setScanResult] = useState<string | null>(null);
+  const [isScannerActive, setIsScannerActive] = useState(false);
+
+  // --- CHART STATE ---
+  const [chartData, setChartData] = useState([
+    { name: 'Mon', count: 0 }, { name: 'Tue', count: 0 }, 
+    { name: 'Wed', count: 0 }, { name: 'Thu', count: 0 }, { name: 'Fri', count: 0 }
+  ]);
+
+  // --- HELPER: GET COLOR BASED ON STATUS ---
+  const getStatusColor = (s: string) => {
+    if (s === "Present") return "text-green-400 bg-green-500/10 border border-green-500/20";
+    if (s === "Late") return "text-yellow-400 bg-yellow-500/10 border border-yellow-500/20";
+    if (s === "Absent") return "text-red-400 bg-red-500/10 border border-red-500/20";
+    return "text-slate-400 bg-slate-500/10";
+  };
+
+  // --- INITIALIZATION ---
+  useEffect(() => {
+    const savedStudents = localStorage.getItem("blockAttend_students");
+    const savedClasses = localStorage.getItem("blockAttend_classes");
+    const savedBlocks = localStorage.getItem("blockAttend_blocks");
+    
+    if (savedStudents) setStudents(JSON.parse(savedStudents));
+    else {
+      const dummyStudents = [{ id: "1", name: "Rahul Sharma", wallet: "0x123..." }];
+      setStudents(dummyStudents);
+      localStorage.setItem("blockAttend_students", JSON.stringify(dummyStudents));
+    }
+
+    if (savedClasses) setClasses(JSON.parse(savedClasses));
+    else {
+      const dummyClasses = [{ id: "c1", name: "CS-101", teacher: "Dr. Alan", schedule: "Mon 9AM" }];
+      setClasses(dummyClasses);
+      localStorage.setItem("blockAttend_classes", JSON.stringify(dummyClasses));
+    }
+
+    if (savedBlocks) setRecentBlocks(JSON.parse(savedBlocks));
+  }, []);
+
+  // --- DYNAMIC CHART ENGINE ---
+  useEffect(() => {
+    if (recentBlocks.length === 0) return;
+
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const counts: Record<string, number> = { Mon: 0, Tue: 0, Wed: 0, Thu: 0, Fri: 0, Sat: 0, Sun: 0 };
+
+    recentBlocks.forEach(block => {
+      if (block.status === "Present" || block.status === "Late") {
+        const dateObj = new Date(block.date);
+        if (!isNaN(dateObj.getTime())) {
+          const dayName = days[dateObj.getDay()];
+          if (counts[dayName] !== undefined) counts[dayName]++;
+        }
+      }
+    });
+
+    setChartData([
+      { name: 'Mon', count: counts.Mon },
+      { name: 'Tue', count: counts.Tue },
+      { name: 'Wed', count: counts.Wed },
+      { name: 'Thu', count: counts.Thu },
+      { name: 'Fri', count: counts.Fri }
+    ]);
+  }, [recentBlocks]);
+
+  // --- ACTIONS ---
+  const connectWallet = async () => {
+    if (typeof window.ethereum !== "undefined") {
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      setWalletAddress(await signer.getAddress());
+    } else {
+      alert("Please install MetaMask");
+    }
+  };
+
+  const addStudent = () => {
+    if(!newStudentName || !newStudentWallet) return;
+    const newEntry = { id: Date.now().toString(), name: newStudentName, wallet: newStudentWallet };
+    const updated = [...students, newEntry];
+    setStudents(updated);
+    localStorage.setItem("blockAttend_students", JSON.stringify(updated));
+    setNewStudentName(""); setNewStudentWallet("");
+  };
+
+  const deleteStudent = (id: string) => {
+    if(confirm("Are you sure you want to remove this student?")) {
+      const updated = students.filter(s => s.id !== id);
+      setStudents(updated);
+      localStorage.setItem("blockAttend_students", JSON.stringify(updated));
+    }
+  };
+
+  const addClass = () => {
+    if(!newClassName) return;
+    const newEntry = { id: Date.now().toString(), name: newClassName, teacher: newTeacherName, schedule: "Weekly" };
+    const updated = [...classes, newEntry];
+    setClasses(updated);
+    localStorage.setItem("blockAttend_classes", JSON.stringify(updated));
+    setNewClassName(""); setNewTeacherName("");
+  };
+
+  const deleteClass = (id: string) => {
+    if(confirm("Are you sure you want to delete this class?")) {
+      const updated = classes.filter(c => c.id !== id);
+      setClasses(updated);
+      localStorage.setItem("blockAttend_classes", JSON.stringify(updated));
+    }
+  };
+
+  const downloadCSV = () => {
+    if (recentBlocks.length === 0) return alert("No data to export!");
+    const headers = ["Student Name", "Class Name", "Date", "Status", "Blockchain Transaction Hash"];
+    const rows = recentBlocks.map(record => [`"${record.studentName}"`, `"${record.className}"`, `"${record.date}"`, `"${record.status}"`, `"${record.hash}"`]);
+    const csvContent = [headers.join(","), ...rows.map(e => e.join(","))].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `BlockAttend_Report_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const processAttendance = async (studentWallet: string, classId: string, statusType: string, dateOverride?: string) => {
+    if (!walletAddress) { alert("Connect Wallet First!"); return false; }
+    const studentObj = students.find(s => s.wallet === studentWallet);
+    const classObj = classes.find(c => c.id === classId);
+    const sName = studentObj ? studentObj.name : "QR Scanned Student";
+    const cName = classObj ? classObj.name : "Unknown Class";
+    const finalDate = dateOverride || new Date().toISOString().split('T')[0];
+
+    setLoading(true);
+    try {
+      let txHash = "Off-Chain Record";
+      if (statusType === "Absent") {
+        setStatus("💾 Recording Absence (Local)...");
+        await new Promise(r => setTimeout(r, 800));
+      } else {
+        setStatus("⛏️ Mining Block to Chain...");
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const signer = await provider.getSigner();
+        const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+        const tx = await contract.markAttendance(studentWallet);
+        await tx.wait(); 
+        txHash = tx.hash;
+      }
+      const newRecord = { studentName: sName, className: cName, hash: txHash, date: finalDate, status: statusType };
+      const updatedBlocks = [newRecord, ...recentBlocks];
+      setRecentBlocks(updatedBlocks);
+      localStorage.setItem("blockAttend_blocks", JSON.stringify(updatedBlocks));
+      setStatus(`✅ ${sName} Marked ${statusType} for ${finalDate}!`);
+      return true;
+    } catch (error) {
+      console.error(error);
+      setStatus("❌ Transaction Failed");
+      return false;
+    } finally {
+        setLoading(false);
+    }
+  };
+
+  const handleManualSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if(!selectedStudentWallet || !selectedClassId || !attendanceDate) return alert("Select all fields");
+    await processAttendance(selectedStudentWallet, selectedClassId, attendanceStatus, attendanceDate);
+  };
+
+  useEffect(() => {
+    if (activeTab === "qr" && isScannerActive) {
+        const scanner = new Html5QrcodeScanner("reader", { fps: 10, qrbox: { width: 250, height: 250 } }, false);
+        scanner.render((decodedText) => { handleScanSuccess(decodedText); scanner.clear(); setIsScannerActive(false); }, (error) => console.warn(error));
+        return () => { scanner.clear().catch(error => console.error(error)); };
+    }
+  }, [activeTab, isScannerActive]);
+
+  const handleScanSuccess = async (decodedText: string) => {
+    setScanResult(decodedText);
+    try {
+        const data = JSON.parse(decodedText);
+        if(data.wallet) {
+            const targetClass = selectedClassId || (classes[0] ? classes[0].id : "");
+            if(!targetClass) return alert("Please create a class first!");
+            if(confirm(`Found Student: ${data.name || "Unknown"}\nWallet: ${data.wallet}\n\nMark Present for TODAY?`)) {
+                 await processAttendance(data.wallet, targetClass, "Present", new Date().toISOString().split('T')[0]);
+            }
+        }
+    } catch (e) {
+        if(decodedText.startsWith("0x")) {
+             const targetClass = selectedClassId || (classes[0] ? classes[0].id : "");
+             if(confirm(`Scanned Wallet: ${decodedText}\nMark Present?`)) {
+                await processAttendance(decodedText, targetClass, "Present");
+             }
+        } else {
+            alert("Invalid QR Code Format");
+        }
+    }
+  };
+
+  const SidebarItem = ({ id, icon: Icon, label }: any) => (
+    <button 
+      onClick={() => { setActiveTab(id); setIsMobileMenuOpen(false); }} 
+      className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${activeTab === id ? "bg-cyan-500/10 text-cyan-400 border border-cyan-500/20" : "text-slate-400 hover:text-white"}`}
+    >
+      <Icon size={18} /> <span className="font-medium text-sm">{label}</span>
+    </button>
+  );
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <div className="min-h-screen bg-[#0f172a] text-slate-200 flex flex-col md:flex-row font-sans relative overflow-x-hidden">
+      
+      {/* --- MOBILE HEADER --- */}
+      <div className="md:hidden flex justify-between items-center p-4 bg-[#1e293b]/90 backdrop-blur-md border-b border-slate-700/50 sticky top-0 z-50">
+        <div className="flex items-center gap-2 text-cyan-400">
+          <Box size={24} />
+          <span className="text-xl font-bold text-white tracking-tight">BlockAttend</span>
+        </div>
+        <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="text-white p-2">
+          {isMobileMenuOpen ? <X size={24}/> : <Menu size={24}/>}
+        </button>
+      </div>
+
+      {/* --- OVERLAY FOR MOBILE --- */}
+      {isMobileMenuOpen && (
+        <div 
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 md:hidden"
+            onClick={() => setIsMobileMenuOpen(false)}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+      )}
+
+      {/* --- SIDEBAR (Responsive) --- */}
+      <aside className={`
+        fixed top-0 left-0 h-full w-64 bg-[#1e293b] md:bg-[#1e293b]/50 md:backdrop-blur-xl 
+        border-r border-slate-700/50 flex flex-col p-5 z-50 transition-transform duration-300 ease-in-out
+        ${isMobileMenuOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0 md:static
+      `}>
+        <div className="hidden md:flex items-center gap-2 mb-10 text-cyan-400">
+          <Box size={24} />
+          <span className="text-xl font-bold text-white tracking-tight">BlockAttend</span>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+
+        <nav className="space-y-1 mt-10 md:mt-0">
+          <SidebarItem id="dashboard" icon={LayoutDashboard} label="Dashboard" />
+          <SidebarItem id="attendance" icon={CheckCircle} label="Mark & Mine" />
+          <SidebarItem id="qr" icon={QrCode} label="QR Scanner" />
+          <SidebarItem id="students" icon={Users} label="Students" />
+          <SidebarItem id="classes" icon={BookOpen} label="Classes" />
+          <SidebarItem id="settings" icon={Settings} label="Settings" />
+        </nav>
+
+        <div className="mt-auto pt-6 border-t border-slate-700/50">
+          <button onClick={connectWallet} className="flex items-center gap-3 text-xs font-medium text-slate-400 hover:text-white transition-colors w-full">
+            <div className={`w-2 h-2 rounded-full ${walletAddress ? 'bg-green-500' : 'bg-red-500'}`} />
+            <span className="truncate">{walletAddress ? `Connected: ${walletAddress.slice(0,4)}...` : "Connect Wallet"}</span>
+          </button>
         </div>
+      </aside>
+
+      {/* --- MAIN CONTENT --- */}
+      <main className="flex-1 p-4 md:p-8 w-full overflow-hidden">
+        
+        {/* Header Section */}
+        <header className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
+          <h1 className="text-2xl font-bold text-white capitalize">{activeTab === 'qr' ? 'QR Manager' : activeTab}</h1>
+          <div className="flex items-center gap-3">
+             <div className="text-xs font-mono text-green-400 bg-green-900/20 px-3 py-1 rounded-full border border-green-900/50 flex items-center gap-2">
+               <Activity size={12} /> Sepolia Network
+             </div>
+          </div>
+        </header>
+
+        {/* --- CONTENT TABS --- */}
+        {activeTab === "dashboard" && (
+          <div className="space-y-6">
+            {/* Stats Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
+              <div className="bg-slate-800 p-6 rounded-2xl border border-slate-700 relative overflow-hidden group hover:border-blue-500/50 transition-all">
+                <div className="relative z-10"><div className="text-slate-400 text-xs uppercase tracking-wider font-bold mb-1">Students</div><div className="text-3xl font-black text-white">{students.length}</div></div>
+                <div className="absolute right-0 bottom-0 p-4 opacity-10 group-hover:opacity-20 group-hover:scale-110 transition-all"><Users size={64} className="text-blue-400" /></div>
+              </div>
+              <div className="bg-slate-800 p-6 rounded-2xl border border-slate-700 relative overflow-hidden group hover:border-purple-500/50 transition-all">
+                <div className="relative z-10"><div className="text-slate-400 text-xs uppercase tracking-wider font-bold mb-1">Classes</div><div className="text-3xl font-black text-white">{classes.length}</div></div>
+                <div className="absolute right-0 bottom-0 p-4 opacity-10 group-hover:opacity-20 group-hover:scale-110 transition-all"><Box size={64} className="text-purple-400" /></div>
+              </div>
+              <div className="bg-slate-800 p-6 rounded-2xl border border-slate-700 relative overflow-hidden group hover:border-cyan-500/50 transition-all">
+                <div className="relative z-10"><div className="text-slate-400 text-xs uppercase tracking-wider font-bold mb-1">Blocks Mined</div><div className="text-3xl font-black text-cyan-400">{recentBlocks.filter(b => b.hash !== "Off-Chain Record").length}</div></div>
+                <div className="absolute right-0 bottom-0 p-4 opacity-10 group-hover:opacity-20 group-hover:scale-110 transition-all"><Activity size={64} className="text-cyan-400" /></div>
+              </div>
+              <div className="bg-slate-800 p-6 rounded-2xl border border-slate-700 relative overflow-hidden group hover:border-green-500/50 transition-all">
+                <div className="relative z-10"><div className="text-slate-400 text-xs uppercase tracking-wider font-bold mb-1">Present Today</div><div className="text-3xl font-black text-green-400">{recentBlocks.filter(b => b.date === new Date().toISOString().split('T')[0] && b.status === 'Present').length}</div></div>
+                <div className="absolute right-0 bottom-0 p-4 opacity-10 group-hover:opacity-20 group-hover:scale-110 transition-all"><CheckCircle size={64} className="text-green-400" /></div>
+              </div>
+            </div>
+            
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* Recent Activity Table */}
+              <div className="lg:col-span-2 bg-slate-800 rounded-2xl border border-slate-700 p-6 shadow-xl">
+                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
+                    <h3 className="text-lg font-bold text-white flex items-center gap-2"><Layers size={18} className="text-slate-400"/> Recent Activity</h3>
+                    <button onClick={downloadCSV} className="flex items-center gap-2 px-3 py-1 bg-green-600/20 hover:bg-green-600/30 text-green-400 border border-green-600/30 rounded-lg text-xs font-bold transition-all w-full sm:w-auto justify-center"><FileSpreadsheet size={14} /> Download Report</button>
+                 </div>
+                 <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm text-slate-400 min-w-[500px]">
+                    <thead className="text-xs uppercase bg-slate-900/50 text-slate-500"><tr><th className="p-3">Student</th><th className="p-3">Class</th><th className="p-3">Date</th><th className="p-3">Status</th></tr></thead>
+                    <tbody>
+                      {recentBlocks.slice(0,5).map((block, i) => (
+                        <tr key={i} className="border-b border-slate-700/50">
+                            <td className="p-3 text-white">{block.studentName}</td>
+                            <td className="p-3">{block.className}</td>
+                            <td className="p-3 text-slate-500">{block.date}</td>
+                            <td className="p-3">
+                                <span className={`px-2 py-1 rounded text-xs font-bold ${getStatusColor(block.status)}`}>
+                                    {block.status}
+                                </span>
+                            </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                 </div>
+              </div>
+              
+              {/* Chart */}
+              <div className="bg-slate-800 rounded-2xl border border-slate-700 p-6 shadow-xl">
+                 <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><Activity size={18} className="text-slate-400"/> Weekly Trend</h3>
+                 <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={chartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.2} />
+                      <XAxis dataKey="name" stroke="#64748b" />
+                      <Tooltip contentStyle={{backgroundColor:'#1e293b', border:'1px solid #334155', borderRadius:'8px'}} itemStyle={{color:'#22d3ee'}} />
+                      <Line type="monotone" dataKey="count" stroke="#22d3ee" strokeWidth={3} dot={{r:4, fill:"#0f172a", strokeWidth:2}} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === "qr" && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div className="bg-slate-800 p-6 md:p-8 rounded-2xl border border-slate-700 shadow-2xl">
+                <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2"><Camera className="text-cyan-400"/> Teacher Scanner</h2>
+                <div className="bg-black/50 p-4 rounded-xl border border-slate-600 min-h-[300px] flex items-center justify-center relative overflow-hidden">
+                    {isScannerActive ? <div id="reader" className="w-full"></div> : <div className="text-center"><QrCode size={48} className="mx-auto text-slate-600 mb-2"/><p className="text-slate-500 text-sm">Camera is inactive</p></div>}
+                </div>
+                <div className="mt-4 flex gap-3">
+                    {!isScannerActive ? <button onClick={() => setIsScannerActive(true)} className="w-full bg-cyan-600 hover:bg-cyan-500 text-white py-3 rounded-xl font-bold transition-all">Start Camera</button> : <button onClick={() => setIsScannerActive(false)} className="w-full bg-red-600 hover:bg-red-500 text-white py-3 rounded-xl font-bold transition-all">Stop Camera</button>}
+                </div>
+            </div>
+            <div className="bg-slate-800 p-6 md:p-8 rounded-2xl border border-slate-700 shadow-2xl">
+                <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2"><QrCode className="text-purple-400"/> Student ID Generator</h2>
+                <div className="space-y-4">
+                    <select className="w-full bg-slate-900 border border-slate-600 rounded-lg p-3 text-white outline-none" onChange={(e) => setSelectedStudentWallet(e.target.value)} value={selectedStudentWallet}>
+                        <option value="">-- Select Student --</option>
+                        {students.map(s => <option key={s.id} value={s.wallet}>{s.name}</option>)}
+                    </select>
+                    <div className="bg-white p-6 rounded-xl flex items-center justify-center min-h-[200px]">
+                        {selectedStudentWallet ? (
+                            <div className="text-center">
+                                <QRCodeCanvas value={JSON.stringify({ wallet: selectedStudentWallet, name: students.find(s => s.wallet === selectedStudentWallet)?.name })} size={180} bgColor={"#ffffff"} fgColor={"#000000"} level={"H"} />
+                                <p className="mt-2 text-black font-bold text-xs">SCAN TO MARK PRESENT</p>
+                            </div>
+                        ) : (<div className="text-slate-400 text-sm">QR Code will appear here</div>)}
+                    </div>
+                </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === "attendance" && (
+          <div className="max-w-xl mx-auto bg-slate-800 p-6 md:p-8 rounded-2xl border border-slate-700 shadow-2xl">
+            <h2 className="text-xl font-bold text-white mb-6 flex items-center gap-2"><CheckCircle className="text-cyan-400" /> Manual Entry</h2>
+            <form onSubmit={handleManualSubmit} className="space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div><label className="block text-sm font-medium text-slate-400 mb-2">Class</label><select className="w-full bg-slate-900 border border-slate-600 rounded-lg p-3 text-white outline-none" onChange={(e) => setSelectedClassId(e.target.value)} value={selectedClassId}><option value="">-- Select --</option>{classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}</select></div>
+                <div><label className="block text-sm font-medium text-slate-400 mb-2">Student</label><select className="w-full bg-slate-900 border border-slate-600 rounded-lg p-3 text-white outline-none" onChange={(e) => setSelectedStudentWallet(e.target.value)} value={selectedStudentWallet}><option value="">-- Select --</option>{students.map((s) => (<option key={s.id} value={s.wallet}>{s.name}</option>))}</select></div>
+              </div>
+              
+              <div>
+                <label className="block text-sm font-medium text-slate-400 mb-2">Date (Defaults to Today)</label>
+                <div className="relative">
+                    <input type="date" value={attendanceDate} onChange={(e) => setAttendanceDate(e.target.value)} className="w-full bg-slate-900 border border-slate-600 rounded-lg p-3 text-white outline-none pl-10" />
+                    <CalendarDays className="absolute left-3 top-3.5 text-slate-500" size={18} />
+                </div>
+              </div>
+
+              <div><label className="block text-sm font-medium text-slate-400 mb-2">Status</label><div className="grid grid-cols-3 gap-3">
+                    <button type="button" onClick={() => setAttendanceStatus("Present")} className={`p-3 rounded-lg border flex flex-col items-center gap-1 ${attendanceStatus === "Present" ? "bg-green-500/20 border-green-500 text-green-400" : "bg-slate-900 border-slate-700 text-slate-400"}`}><CheckCircle size={20} /> <span className="text-xs font-bold">Present</span></button>
+                    <button type="button" onClick={() => setAttendanceStatus("Late")} className={`p-3 rounded-lg border flex flex-col items-center gap-1 ${attendanceStatus === "Late" ? "bg-yellow-500/20 border-yellow-500 text-yellow-400" : "bg-slate-900 border-slate-700 text-slate-400"}`}><Clock size={20} /> <span className="text-xs font-bold">Late</span></button>
+                    <button type="button" onClick={() => setAttendanceStatus("Absent")} className={`p-3 rounded-lg border flex flex-col items-center gap-1 ${attendanceStatus === "Absent" ? "bg-red-500/20 border-red-500 text-red-400" : "bg-slate-900 border-slate-700 text-slate-400"}`}><XCircle size={20} /> <span className="text-xs font-bold">Absent</span></button>
+              </div></div>
+              <button type="submit" disabled={loading} className={`w-full py-4 rounded-xl font-bold text-white transition-all ${loading ? "bg-slate-600 cursor-wait" : "bg-gradient-to-r from-cyan-600 to-blue-600 hover:scale-[1.02] shadow-lg shadow-cyan-500/20"}`}>{loading ? "Processing..." : attendanceStatus === "Absent" ? "Record Absence" : "Mark & Mine"}</button>
+            </form>
+            {status && <div className="mt-6 p-4 bg-slate-900 rounded-lg border border-slate-700 text-center text-sm text-cyan-400 font-mono animate-pulse">{status}</div>}
+          </div>
+        )}
+
+        {activeTab === "students" && (
+            <div className="bg-slate-800 rounded-xl border border-slate-700 p-6 overflow-hidden">
+                <h3 className="text-lg font-bold text-white mb-6 flex items-center gap-2"><GraduationCap className="text-blue-400"/> Student Directory</h3>
+                <div className="flex flex-col md:flex-row gap-3 mb-6 bg-slate-900 p-4 rounded-lg border border-slate-700"><input placeholder="Name" className="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white flex-1" value={newStudentName} onChange={(e) => setNewStudentName(e.target.value)} /><input placeholder="Wallet (0x...)" className="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white flex-1 font-mono" value={newStudentWallet} onChange={(e) => setNewStudentWallet(e.target.value)} /><button onClick={addStudent} className="bg-cyan-600 text-white px-4 rounded flex items-center gap-2 justify-center"><Plus size={16} /> Add</button></div>
+                <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm text-slate-400 min-w-[500px]"><thead className="bg-slate-900/50"><tr><th className="p-3">Name</th><th className="p-3">Wallet</th><th className="p-3 text-right">Action</th></tr></thead><tbody>{students.map((s) => (<tr key={s.id} className="border-b border-slate-700/50 hover:bg-slate-700/20"><td className="p-3 text-white">{s.name}</td><td className="p-3 font-mono">{s.wallet}</td><td className="p-3 text-right"><button onClick={() => deleteStudent(s.id)} className="text-red-500 hover:text-red-400 p-2"><Trash2 size={16} /></button></td></tr>))}</tbody></table>
+                </div>
+            </div>
+        )}
+
+        {activeTab === "classes" && (
+             <div className="bg-slate-800 rounded-xl border border-slate-700 p-6 overflow-hidden">
+                <h3 className="text-lg font-bold text-white mb-6 flex items-center gap-2"><BookOpen className="text-purple-400"/> Class Management</h3>
+                <div className="flex flex-col md:flex-row gap-3 mb-6 bg-slate-900 p-4 rounded-lg border border-slate-700"><input placeholder="Class Name" className="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white flex-1" value={newClassName} onChange={(e) => setNewClassName(e.target.value)} /><input placeholder="Teacher" className="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white flex-1" value={newTeacherName} onChange={(e) => setNewTeacherName(e.target.value)} /><button onClick={addClass} className="bg-purple-600 text-white px-4 rounded flex items-center gap-2 justify-center"><Plus size={16} /> Create</button></div>
+                <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm text-slate-400 min-w-[500px]"><thead className="bg-slate-900/50"><tr><th className="p-3">Class</th><th className="p-3">Teacher</th><th className="p-3">Schedule</th><th className="p-3 text-right">Action</th></tr></thead><tbody>{classes.map((c) => (<tr key={c.id} className="border-b border-slate-700/50 hover:bg-slate-700/20"><td className="p-3 text-white font-bold">{c.name}</td><td className="p-3">{c.teacher}</td><td className="p-3">{c.schedule}</td><td className="p-3 text-right"><button onClick={() => deleteClass(c.id)} className="text-red-500 hover:text-red-400 p-2"><Trash2 size={16} /></button></td></tr>))}</tbody></table>
+                </div>
+             </div>
+        )}
+
+        {activeTab === "settings" && (
+            <div className="max-w-2xl mx-auto"><div className="bg-slate-800 rounded-xl border border-slate-700 p-8 mb-6 shadow-xl"><h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><Settings size={20}/> System Settings</h3><div className="flex flex-col sm:flex-row items-center justify-between bg-red-500/10 border border-red-500/20 p-4 rounded-xl gap-4"><div><h4 className="text-red-400 font-bold">Factory Reset</h4><p className="text-xs text-red-300/50">Clears all Students & Local History.</p></div><button onClick={() => { localStorage.clear(); location.reload(); }} className="bg-red-500 text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 w-full sm:w-auto justify-center"><Trash2 size={16} /> Reset</button></div></div></div>
+        )}
+
       </main>
     </div>
   );
