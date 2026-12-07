@@ -1,7 +1,5 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
-import { ethers, type Eip1193Provider } from "ethers";
-import { useState, useEffect } from "react";
 import { ethers, isError, type Eip1193Provider } from "ethers";
 import { Html5QrcodeScanner } from "html5-qrcode";
 import { QRCodeCanvas } from "qrcode.react";
