@@ -1,36 +1,89 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# BlockAttend
 
-## Getting Started
+A student attendance dashboard that records attendance on the Ethereum Sepolia test network. Teachers connect MetaMask, mark students Present, Late or Absent (manually or by scanning a student QR code), and review the results on a dashboard that can be exported as CSV.
 
-First, run the development server:
+## Features
+
+- **Dashboard:** student, class and block counts, "Present Today", a recent-activity table and a weekly trend chart.
+- **Mark attendance:** pick a class, a student, a date and a status (Present, Late or Absent). Present and Late are sent to the smart contract as a Sepolia transaction.
+- **QR scanner:** scan a student's QR code with the camera to mark them present for today.
+- **Student ID generator:** create a QR code for any student, containing their name and wallet address.
+- **Students and classes:** add and remove students (name and wallet address) and classes (name and teacher).
+- **CSV export:** download all recorded attendance, including the transaction hash for on-chain records.
+- **Responsive layout** with a slide-out menu on phones.
+- **Factory reset** in Settings, which clears all local data.
+
+## How it works
+
+- Marking a student **Present** or **Late** calls `markAttendance(address)` on the attendance contract through MetaMask. The app waits for the transaction to be mined and stores the transaction hash.
+- Marking a student **Absent** is saved locally only. No transaction is sent.
+- Students, classes and the attendance list shown in the app are stored in the browser's `localStorage`. Clearing site data, or using another browser or device, starts fresh.
+
+## Tech stack
+
+- [Next.js](https://nextjs.org) 16 (App Router), React 19, TypeScript
+- Tailwind CSS 4
+- [ethers](https://docs.ethers.org/v6/) 6 for the wallet and contract calls
+- [html5-qrcode](https://github.com/mebjas/html5-qrcode) and [qrcode.react](https://github.com/zpao/qrcode.react) for scanning and generating QR codes
+- [Recharts](https://recharts.org) for the weekly trend chart
+- [lucide-react](https://lucide.dev) for icons
+
+## Getting started
+
+### Requirements
+
+- Node.js 20.9 or newer
+- The [MetaMask](https://metamask.io) browser extension, set to the **Sepolia** test network, with some Sepolia test ETH for gas
+
+### Run locally
 
 ```bash
+git clone https://github.com/swaraj1105/attendance-app.git
+cd attendance-app
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Other scripts: `npm run build`, `npm run start` and `npm run lint`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Contract address
 
-## Learn More
+The attendance contract address and the functions the app calls are defined near the top of `app/page.tsx`:
 
-To learn more about Next.js, take a look at the following resources:
+```ts
+const CONTRACT_ADDRESS = "0x...";
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+const ABI = [
+  "function markAttendance(address _student) external",
+  "function getAttendanceCount(address _student) external view returns (uint256)"
+];
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+To use your own deployment, deploy a contract with that interface on Sepolia and replace `CONTRACT_ADDRESS`.
 
-## Deploy on Vercel
+## Usage
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. Open the app and click **Connect Wallet** at the bottom of the sidebar.
+2. Add your classes under **Classes** and your students under **Students**. Each student needs a wallet address.
+3. To mark attendance by hand, open **Mark & Mine**, choose the class, student, date and status, and submit. Confirm the transaction in MetaMask.
+4. To use QR codes, open **QR Scanner**, pick a student under "Student ID Generator" and show the code. On the teacher's device, press **Start Camera** and scan it.
+5. Watch the **Dashboard** for new records, and use **Download CSV** on the Recent Activity card to export them.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Project structure
+
+```
+app/
+├── page.tsx        # the whole dashboard: tabs, wallet, QR, charts, contract calls
+├── layout.tsx      # fonts and page metadata
+└── globals.css
+```
+
+## Limitations
+
+- Student and class data and the attendance list are kept in the browser only, not read back from the blockchain.
+- Absent records are not on-chain.
+- Late is sent to the contract the same way as Present.
+- A student QR code contains only a name and a wallet address.
+- Built for the Sepolia test network, not for real funds.
