@@ -44,7 +44,7 @@ declare global {
 // Sepolia address of the attendance contract. Set NEXT_PUBLIC_CONTRACT_ADDRESS to use your own deployment;
 // otherwise the original deployment below is used.
 const CONTRACT_ADDRESS =
-  process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || "0x3bf873f3e3F308ac058CE82f5Cd1dA93D0c72b6E";
+  process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || "0x18A01DC85d47Ae27467EF75610E6e6CA6866A16E";
 
 const ABI = [
   "function markAttendance(address _student) external",
