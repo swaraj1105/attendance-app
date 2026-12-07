@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { ethers, isError, type Eip1193Provider } from "ethers";
 import { Html5QrcodeScanner } from "html5-qrcode";
 import { QRCodeCanvas } from "qrcode.react";
@@ -287,10 +287,14 @@ export default function Dashboard() {
     await processAttendance(selectedStudentWallet, selectedClassId, attendanceStatus, attendanceDate);
   };
 
+  // The camera scanner is created once, when it starts. It calls this ref so it always uses the latest
+  // students, classes, selected class and wallet, instead of the copy from the moment Start Camera was pressed.
+  const scanHandlerRef = useRef<(decodedText: string) => void>(() => {});
+
   useEffect(() => {
     if (activeTab === "qr" && isScannerActive) {
         const scanner = new Html5QrcodeScanner("reader", { fps: 10, qrbox: { width: 250, height: 250 } }, false);
-        scanner.render((decodedText) => { handleScanSuccess(decodedText); scanner.clear(); setIsScannerActive(false); }, (error) => console.warn(error));
+        scanner.render((decodedText) => { scanHandlerRef.current(decodedText); scanner.clear(); setIsScannerActive(false); }, (error) => console.warn(error));
         return () => { scanner.clear().catch(error => console.error(error)); };
     }
   }, [activeTab, isScannerActive]);
@@ -316,6 +320,10 @@ export default function Dashboard() {
         }
     }
   };
+
+  useEffect(() => {
+    scanHandlerRef.current = handleScanSuccess;
+  });
 
   const SidebarItem = ({ id, icon: Icon, label }: { id: string; icon: LucideIcon; label: string }) => (
     <button 
