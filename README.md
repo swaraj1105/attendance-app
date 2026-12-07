@@ -50,18 +50,22 @@ Other scripts: `npm run build`, `npm run start` and `npm run lint`.
 
 ### Contract address
 
-The attendance contract address and the functions the app calls are defined near the top of `app/page.tsx`:
+By default the app uses the original Sepolia deployment. To use your own contract, deploy one with the interface below on Sepolia, copy `.env.example` to `.env.local` and set your address:
+
+```
+NEXT_PUBLIC_CONTRACT_ADDRESS=0xYourContractAddress
+```
+
+Restart `npm run dev` after changing it. On Vercel, add the same variable under Project Settings → Environment Variables and redeploy, because the value is baked in at build time.
+
+The functions the app calls are defined near the top of `app/page.tsx`:
 
 ```ts
-const CONTRACT_ADDRESS = "0x...";
-
 const ABI = [
   "function markAttendance(address _student) external",
   "function getAttendanceCount(address _student) external view returns (uint256)"
 ];
 ```
-
-To use your own deployment, deploy a contract with that interface on Sepolia and replace `CONTRACT_ADDRESS`.
 
 ## Usage
 
