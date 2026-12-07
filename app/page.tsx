@@ -1,6 +1,8 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
 import { ethers, type Eip1193Provider } from "ethers";
+import { useState, useEffect } from "react";
+import { ethers, isError, type Eip1193Provider } from "ethers";
 import { Html5QrcodeScanner } from "html5-qrcode";
 import { QRCodeCanvas } from "qrcode.react";
 import { 
@@ -55,6 +57,20 @@ const todayLocal = () => {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+const SEPOLIA_CHAIN_ID = BigInt(11155111);
+
+// Turn a wallet/contract error into a message a teacher can act on.
+const describeTxError = (error: unknown): string => {
+  if (isError(error, "ACTION_REJECTED")) return "❌ You rejected the request in MetaMask. Nothing was recorded.";
+  if (isError(error, "INSUFFICIENT_FUNDS")) return "❌ Not enough Sepolia ETH to pay for gas. Get test ETH from a Sepolia faucet.";
+  if (isError(error, "NETWORK_ERROR")) return "❌ Couldn't reach the network. Check your internet and MetaMask, then try again.";
+  if (isError(error, "CALL_EXCEPTION")) {
+    return "❌ The contract rejected this transaction. This wallet may not be allowed to mark attendance, or the student's wallet address is invalid.";
+  }
+  if (error instanceof Error && error.message === "MetaMask not found") return "❌ MetaMask not found. Install the MetaMask extension and reload.";
+  return "❌ Transaction failed. Open the browser console for details.";
 };
 
 // --- TYPES ---
@@ -157,17 +173,26 @@ export default function Dashboard() {
   // --- ACTIONS ---
   const connectWallet = async () => {
     if (typeof window.ethereum !== "undefined") {
-      const provider = new ethers.BrowserProvider(window.ethereum);
-      const signer = await provider.getSigner();
-      setWalletAddress(await signer.getAddress());
+      try {
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const signer = await provider.getSigner();
+        setWalletAddress(await signer.getAddress());
+      } catch (error) {
+        console.error(error);
+        alert(isError(error, "ACTION_REJECTED") ? "Wallet connection was cancelled." : "Couldn't connect to MetaMask. Unlock it and try again.");
+      }
     } else {
       alert("Please install MetaMask");
     }
   };
 
   const addStudent = () => {
-    if(!newStudentName || !newStudentWallet) return;
-    const newEntry = { id: Date.now().toString(), name: newStudentName, wallet: newStudentWallet };
+    const name = newStudentName.trim();
+    const wallet = newStudentWallet.trim();
+    if(!name || !wallet) return;
+    if(!ethers.isAddress(wallet)) return alert("That doesn't look like a valid wallet address. It should start with 0x and have 40 more characters.");
+    if(students.some(s => s.wallet.toLowerCase() === wallet.toLowerCase())) return alert("A student with this wallet address already exists.");
+    const newEntry = { id: Date.now().toString(), name, wallet };
     const updated = [...students, newEntry];
     setStudents(updated);
     localStorage.setItem("blockAttend_students", JSON.stringify(updated));
@@ -232,6 +257,11 @@ export default function Dashboard() {
         setStatus("⛏️ Mining Block to Chain...");
         if (!window.ethereum) throw new Error("MetaMask not found");
         const provider = new ethers.BrowserProvider(window.ethereum);
+        const network = await provider.getNetwork();
+        if (network.chainId !== SEPOLIA_CHAIN_ID) {
+          setStatus("❌ Wrong network. Switch MetaMask to the Sepolia test network and try again.");
+          return false;
+        }
         const signer = await provider.getSigner();
         const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
         const tx = await contract.markAttendance(studentWallet);
@@ -246,7 +276,7 @@ export default function Dashboard() {
       return true;
     } catch (error) {
       console.error(error);
-      setStatus("❌ Transaction Failed");
+      setStatus(describeTxError(error));
       return false;
     } finally {
         setLoading(false);
