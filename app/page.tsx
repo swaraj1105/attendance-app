@@ -166,8 +166,12 @@ export default function Dashboard() {
   };
 
   const addStudent = () => {
-    if(!newStudentName || !newStudentWallet) return;
-    const newEntry = { id: Date.now().toString(), name: newStudentName, wallet: newStudentWallet };
+    const name = newStudentName.trim();
+    const wallet = newStudentWallet.trim();
+    if(!name || !wallet) return;
+    if(!ethers.isAddress(wallet)) return alert("That doesn't look like a valid wallet address. It should start with 0x and have 40 more characters.");
+    if(students.some(s => s.wallet.toLowerCase() === wallet.toLowerCase())) return alert("A student with this wallet address already exists.");
+    const newEntry = { id: Date.now().toString(), name, wallet };
     const updated = [...students, newEntry];
     setStudents(updated);
     localStorage.setItem("blockAttend_students", JSON.stringify(updated));
