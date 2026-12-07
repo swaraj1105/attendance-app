@@ -126,11 +126,6 @@ export default function Dashboard() {
     const savedBlocks = localStorage.getItem("blockAttend_blocks");
     
     if (savedStudents) setStudents(JSON.parse(savedStudents));
-    else {
-      const dummyStudents = [{ id: "1", name: "Rahul Sharma", wallet: "0x123..." }];
-      setStudents(dummyStudents);
-      localStorage.setItem("blockAttend_students", JSON.stringify(dummyStudents));
-    }
 
     if (savedClasses) setClasses(JSON.parse(savedClasses));
     else {
@@ -546,7 +541,7 @@ export default function Dashboard() {
         )}
 
         {activeTab === "settings" && (
-            <div className="max-w-2xl mx-auto"><div className="bg-slate-800 rounded-xl border border-slate-700 p-8 mb-6 shadow-xl"><h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><Settings size={20}/> System Settings</h3><div className="flex flex-col sm:flex-row items-center justify-between bg-red-500/10 border border-red-500/20 p-4 rounded-xl gap-4"><div><h4 className="text-red-400 font-bold">Factory Reset</h4><p className="text-xs text-red-300/50">Clears all Students & Local History.</p></div><button onClick={() => { localStorage.clear(); location.reload(); }} className="bg-red-500 text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 w-full sm:w-auto justify-center"><Trash2 size={16} /> Reset</button></div></div></div>
+            <div className="max-w-2xl mx-auto"><div className="bg-slate-800 rounded-xl border border-slate-700 p-8 mb-6 shadow-xl"><h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><Settings size={20}/> System Settings</h3><div className="flex flex-col sm:flex-row items-center justify-between bg-red-500/10 border border-red-500/20 p-4 rounded-xl gap-4"><div><h4 className="text-red-400 font-bold">Factory Reset</h4><p className="text-xs text-red-300/50">Clears all Students & Local History.</p></div><button onClick={() => { if (confirm("Reset everything?\n\nThis permanently deletes all students, classes and attendance history saved in this browser. Records already on the blockchain are not affected.")) { localStorage.clear(); location.reload(); } }} className="bg-red-500 text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 w-full sm:w-auto justify-center"><Trash2 size={16} /> Reset</button></div></div></div>
         )}
 
       </main>
