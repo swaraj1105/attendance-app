@@ -48,7 +48,8 @@ const CONTRACT_ADDRESS =
 
 const ABI = [
   "function markAttendance(address _student) external",
-  "function getAttendanceCount(address _student) external view returns (uint256)"
+  "function getAttendanceCount(address _student) external view returns (uint256)",
+  "function teacher() external view returns (address)"
 ];
 
 // Today's date (YYYY-MM-DD) in the user's own time zone.
@@ -78,9 +79,21 @@ type Student = { id: string; name: string; wallet: string };
 type ClassItem = { id: string; name: string; teacher: string; schedule: string };
 type LocalRecord = { studentName: string; className: string; hash: string; date: string; status: string };
 
+type WalletInfo = { chainId: bigint; balance: bigint; teacher: string | null };
+type EthereumEvents = {
+  on?: (event: string, handler: (arg: unknown) => void) => void;
+  removeListener?: (event: string, handler: (arg: unknown) => void) => void;
+};
+
+const LOW_BALANCE_WEI = BigInt("1000000000000000"); // 0.001 ETH
+const SEPOLIA_FAUCET_URL = "https://cloud.google.com/application/web3/faucet/ethereum/sepolia";
+const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
 export default function Dashboard() {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [walletAddress, setWalletAddress] = useState("");
+  const [walletInfo, setWalletInfo] = useState<WalletInfo | null>(null);
+  const [walletRefresh, setWalletRefresh] = useState(0);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
   
@@ -165,7 +178,56 @@ export default function Dashboard() {
     ]);
   }, [recentBlocks]);
 
+  // --- WALLET STATUS (network, balance, who the teacher is) ---
+  useEffect(() => {
+    if (!walletAddress || !window.ethereum) { setWalletInfo(null); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const provider = new ethers.BrowserProvider(window.ethereum!);
+        const network = await provider.getNetwork();
+        const balance = await provider.getBalance(walletAddress);
+        let teacher: string | null = null;
+        if (network.chainId === SEPOLIA_CHAIN_ID) {
+          try { teacher = await new ethers.Contract(CONTRACT_ADDRESS, ABI, provider).teacher(); } catch { teacher = null; }
+        }
+        if (!cancelled) setWalletInfo({ chainId: network.chainId, balance, teacher });
+      } catch (error) {
+        console.error(error);
+        if (!cancelled) setWalletInfo(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [walletAddress, walletRefresh]);
+
+  // Follow account and network changes made inside MetaMask.
+  useEffect(() => {
+    const eth = window.ethereum as unknown as EthereumEvents | undefined;
+    if (!eth?.on || !eth.removeListener) return;
+    const onAccounts = (accounts: unknown) => {
+      const list = Array.isArray(accounts) ? (accounts as string[]) : [];
+      setWalletAddress(list[0] ?? "");
+    };
+    const onChain = () => setWalletRefresh((n) => n + 1);
+    eth.on("accountsChanged", onAccounts);
+    eth.on("chainChanged", onChain);
+    return () => {
+      eth.removeListener?.("accountsChanged", onAccounts);
+      eth.removeListener?.("chainChanged", onChain);
+    };
+  }, []);
+
   // --- ACTIONS ---
+  const switchToSepolia = async () => {
+    try {
+      await window.ethereum?.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0xaa36a7" }] });
+      setWalletRefresh((n) => n + 1);
+    } catch (error) {
+      console.error(error);
+      alert("Couldn't switch the network. Open MetaMask and choose Sepolia from the network list.");
+    }
+  };
+
   const connectWallet = async () => {
     if (typeof window.ethereum !== "undefined") {
       try {
@@ -393,6 +455,49 @@ export default function Dashboard() {
              </div>
           </div>
         </header>
+
+        {/* Wallet status: tells the user what to do next */}
+        {(() => {
+          const base = "mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm";
+          const btn = "shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold bg-white/10 hover:bg-white/20 text-white transition-colors";
+          const info = "border-sky-800/60 bg-sky-900/20 text-sky-200";
+          const warn = "border-amber-700/60 bg-amber-900/20 text-amber-200";
+          const ok = "border-emerald-800/60 bg-emerald-900/20 text-emerald-200";
+          if (!walletAddress) return (
+            <div role="status" className={`${base} ${info}`}>
+              <span>Connect your wallet to get started. You need MetaMask on the Sepolia test network.</span>
+              <button onClick={connectWallet} className={btn}>Connect Wallet</button>
+            </div>
+          );
+          if (!walletInfo) return <div role="status" className={`${base} ${info}`}>Checking your wallet…</div>;
+          if (walletInfo.chainId !== SEPOLIA_CHAIN_ID) return (
+            <div role="status" className={`${base} ${warn}`}>
+              <span>MetaMask is on the wrong network. Attendance is recorded on Sepolia.</span>
+              <button onClick={switchToSepolia} className={btn}>Switch to Sepolia</button>
+            </div>
+          );
+          if (!walletInfo.teacher) return (
+            <div role="status" className={`${base} ${warn}`}>
+              <span>Couldn&apos;t find the attendance contract at {shortAddress(CONTRACT_ADDRESS)} on Sepolia. Check that the contract address is correct.</span>
+            </div>
+          );
+          if (walletInfo.teacher.toLowerCase() !== walletAddress.toLowerCase()) return (
+            <div role="status" className={`${base} ${warn}`}>
+              <span>View only. This wallet ({shortAddress(walletAddress)}) can&apos;t mark attendance. Only the teacher wallet ({shortAddress(walletInfo.teacher)}) can. Switch account in MetaMask.</span>
+            </div>
+          );
+          if (walletInfo.balance < LOW_BALANCE_WEI) return (
+            <div role="status" className={`${base} ${warn}`}>
+              <span>You&apos;re the teacher, but you&apos;re low on Sepolia ETH ({Number(ethers.formatEther(walletInfo.balance)).toFixed(4)}). You need a little to pay for each entry.</span>
+              <a href={SEPOLIA_FAUCET_URL} target="_blank" rel="noopener noreferrer" className={btn}>Get free test ETH</a>
+            </div>
+          );
+          return (
+            <div role="status" className={`${base} ${ok}`}>
+              Ready. Connected as the teacher ({shortAddress(walletAddress)}) on Sepolia.
+            </div>
+          );
+        })()}
 
         {/* --- CONTENT TABS --- */}
         {activeTab === "dashboard" && (
