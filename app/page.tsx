@@ -45,6 +45,7 @@ declare global {
 // Default Sepolia address of the attendance contract. Set NEXT_PUBLIC_CONTRACT_ADDRESS to change the default for
 // everyone, or paste an address under Settings to use a different contract in your own browser.
 const CONTRACT_STORAGE_KEY = "blockAttend_contract";
+const GUIDE_HIDDEN_KEY = "blockAttend_guide_hidden";
 const DEFAULT_CONTRACT_ADDRESS =
   process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || "0x18A01DC85d47Ae27467EF75610E6e6CA6866A16E";
 
@@ -99,6 +100,7 @@ export default function Dashboard() {
   const [contractAddress, setContractAddress] = useState(DEFAULT_CONTRACT_ADDRESS);
   const [contractInput, setContractInput] = useState("");
   const [contractMsg, setContractMsg] = useState<{ ok: boolean; text: string; link?: string } | null>(null);
+  const [guideHidden, setGuideHidden] = useState<boolean | null>(null); // null until read from this browser
   const [deployStep, setDeployStep] = useState<"idle" | "wallet" | "mining">("idle");
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
@@ -145,6 +147,7 @@ export default function Dashboard() {
     const savedStudents = localStorage.getItem("blockAttend_students");
     const savedClasses = localStorage.getItem("blockAttend_classes");
     const savedBlocks = localStorage.getItem("blockAttend_blocks");
+    setGuideHidden(localStorage.getItem(GUIDE_HIDDEN_KEY) === "1");
     const savedContract = localStorage.getItem(CONTRACT_STORAGE_KEY);
     if (savedContract && ethers.isAddress(savedContract)) setContractAddress(savedContract);
     
@@ -464,6 +467,30 @@ export default function Dashboard() {
     scanHandlerRef.current = handleScanSuccess;
   });
 
+  // --- SETUP GUIDE ---
+  const isTeacher = !!walletInfo?.teacher && walletInfo.teacher.toLowerCase() === walletAddress.toLowerCase();
+  const guideSteps: { title: string; hint: string; done: boolean; actionLabel: string; run: () => void }[] = [
+    { title: "Connect your wallet", hint: "Use MetaMask. It signs every attendance entry.", done: !!walletAddress, actionLabel: "Connect Wallet", run: connectWallet },
+    { title: "Switch to the Sepolia network", hint: "Attendance is recorded on Sepolia, a free test network.", done: walletInfo?.chainId === SEPOLIA_CHAIN_ID, actionLabel: "Switch to Sepolia", run: switchToSepolia },
+    {
+      title: "Set up your attendance contract",
+      hint: walletInfo?.teacher && !isTeacher
+        ? `This contract belongs to another wallet (${shortAddress(walletInfo.teacher)}). Switch account in MetaMask, or create your own contract in Settings.`
+        : "Create your own contract in Settings, or paste an existing one. Your wallet becomes its teacher.",
+      done: isTeacher, actionLabel: "Open Settings", run: () => setActiveTab("settings"),
+    },
+    { title: "Add your students", hint: "Each student needs a name and a wallet address. A demo class (CS-101) is included; edit it under Classes.", done: students.length > 0, actionLabel: "Add students", run: () => setActiveTab("students") },
+    { title: "Mark your first attendance", hint: "Pick a class and a student, or scan their QR code.", done: recentBlocks.length > 0, actionLabel: "Mark attendance", run: () => setActiveTab("attendance") },
+  ];
+  const guideDone = guideSteps.filter((step) => step.done).length;
+  const guideCurrent = guideSteps.findIndex((step) => !step.done);
+
+  const setGuideVisible = (visible: boolean) => {
+    setGuideHidden(!visible);
+    if (visible) localStorage.removeItem(GUIDE_HIDDEN_KEY);
+    else localStorage.setItem(GUIDE_HIDDEN_KEY, "1");
+  };
+
   const SidebarItem = ({ id, icon: Icon, label }: { id: string; icon: LucideIcon; label: string }) => (
     <button 
       onClick={() => { setActiveTab(id); setIsMobileMenuOpen(false); }} 
@@ -543,6 +570,8 @@ export default function Dashboard() {
           const info = "border-sky-800/60 bg-sky-900/20 text-sky-200";
           const warn = "border-amber-700/60 bg-amber-900/20 text-amber-200";
           const ok = "border-emerald-800/60 bg-emerald-900/20 text-emerald-200";
+          // The setup guide on the dashboard already has a Connect Wallet step, so don't repeat it there.
+          if (!walletAddress && activeTab === "dashboard" && guideHidden === false && guideDone < guideSteps.length) return null;
           if (!walletAddress) return (
             <div role="status" className={`${base} ${info}`}>
               <span>Connect your wallet to get started. You need MetaMask on the Sepolia test network.</span>
@@ -581,6 +610,39 @@ export default function Dashboard() {
         })()}
 
         {/* --- CONTENT TABS --- */}
+        {activeTab === "dashboard" && guideHidden === false && guideDone < guideSteps.length && (
+          <section aria-label="Setup guide" className="mb-6 rounded-2xl border border-slate-700 bg-slate-800 p-4 sm:p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div>
+                <h2 className="text-lg font-bold text-white">Get started</h2>
+                <p className="text-xs text-slate-400">{guideDone} of {guideSteps.length} steps done</p>
+              </div>
+              <button onClick={() => setGuideVisible(false)} className="shrink-0 text-xs text-slate-400 hover:text-white underline underline-offset-2">Hide guide</button>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-slate-700 mb-4 overflow-hidden" aria-hidden>
+              <div className="h-full rounded-full bg-cyan-500 transition-all" style={{ width: `${(guideDone / guideSteps.length) * 100}%` }} />
+            </div>
+            <ol className="space-y-2">
+              {guideSteps.map((step, i) => (
+                <li key={step.title} className={`flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border px-3 py-3 ${i === guideCurrent ? "border-cyan-700/60 bg-cyan-900/10" : "border-slate-700/60"}`}>
+                  <div className="flex items-start gap-3 flex-1 min-w-0">
+                    {step.done
+                      ? <CheckCircle size={18} className="mt-0.5 shrink-0 text-emerald-400" aria-label="Done" />
+                      : <span className={`mt-0.5 shrink-0 w-[18px] h-[18px] rounded-full border-2 ${i === guideCurrent ? "border-cyan-400" : "border-slate-600"}`} aria-label="Not done yet" />}
+                    <div className="min-w-0">
+                      <p className={`text-sm font-semibold ${step.done ? "text-slate-500 line-through" : "text-white"}`}>{step.title}</p>
+                      {!step.done && <p className="text-xs text-slate-400">{step.hint}</p>}
+                    </div>
+                  </div>
+                  {i === guideCurrent && (
+                    <button onClick={step.run} className="shrink-0 rounded-lg bg-cyan-600 hover:bg-cyan-500 px-4 py-1.5 text-xs font-bold text-white">{step.actionLabel}</button>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
         {activeTab === "dashboard" && (
           <div className="space-y-6">
             {/* Stats Grid */}
@@ -769,6 +831,12 @@ export default function Dashboard() {
                   </p>
                 )}
               </div>
+              {guideHidden && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-800 rounded-xl border border-slate-700 p-5 mb-6 shadow-xl">
+                  <p className="text-sm text-slate-300">The setup guide is hidden.</p>
+                  <button onClick={() => { setGuideVisible(true); setActiveTab("dashboard"); }} className="shrink-0 rounded-lg bg-slate-700 hover:bg-slate-600 px-4 py-2 text-xs font-bold text-white">Show the setup guide</button>
+                </div>
+              )}
               <div className="bg-slate-800 rounded-xl border border-slate-700 p-8 mb-6 shadow-xl"><h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><Settings size={20}/> System Settings</h3><div className="flex flex-col sm:flex-row items-center justify-between bg-red-500/10 border border-red-500/20 p-4 rounded-xl gap-4"><div><h4 className="text-red-400 font-bold">Factory Reset</h4><p className="text-xs text-red-300/50">Clears all Students & Local History.</p></div><button onClick={() => { if (confirm("Reset everything?\n\nThis permanently deletes all students, classes and attendance history saved in this browser, and any contract address you saved. Records already on the blockchain are not affected.")) { localStorage.clear(); location.reload(); } }} className="bg-red-500 text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 w-full sm:w-auto justify-center"><Trash2 size={16} /> Reset</button></div></div></div>
         )}
 
