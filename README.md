@@ -48,9 +48,17 @@ Open http://localhost:3000.
 
 Other scripts: `npm run build`, `npm run start` and `npm run lint`.
 
-### Contract address
+### Contract
 
-By default the app uses the original Sepolia deployment. To use your own contract, deploy one with the interface below on Sepolia, copy `.env.example` to `.env.local` and set your address:
+Attendance is recorded on a small smart contract on Sepolia ([`contracts/BlockAttend.sol`](contracts/BlockAttend.sol)). Only the wallet that deployed it, the **teacher**, can mark attendance. You can manage this entirely from the dashboard:
+
+- **Create your own contract:** open **Settings**, connect your wallet on Sepolia and press **Create my attendance contract**. Confirm the transaction in MetaMask. Your wallet becomes the teacher and the app starts using the new contract. No Remix or other tools needed.
+- **Use an existing contract:** paste its address under **Settings → Use a different contract**. The app checks that it is an attendance contract.
+- **Go back to the default** with the link under the address field.
+
+The choice is saved in the browser. A bar at the top of the page tells you if you need to connect, switch to Sepolia, or if your wallet is not the teacher.
+
+To change the default contract for everyone who opens the site, copy `.env.example` to `.env.local` and set:
 
 ```
 NEXT_PUBLIC_CONTRACT_ADDRESS=0xYourContractAddress
@@ -82,7 +90,13 @@ app/
 ├── page.tsx        # the whole dashboard: tabs, wallet, QR, charts, contract calls
 ├── layout.tsx      # fonts and page metadata
 └── globals.css
+contracts/
+└── BlockAttend.sol # the attendance smart contract
+lib/
+└── blockAttendArtifact.ts  # its compiled ABI and bytecode, used by "Create my attendance contract"
 ```
+
+If you change the contract, recompile it (the artifact header lists the compiler settings used: solc 0.8.26, optimizer 200 runs, EVM paris) and replace the values in `lib/blockAttendArtifact.ts`.
 
 ## Limitations
 
