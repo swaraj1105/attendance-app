@@ -10,6 +10,7 @@ A student attendance dashboard that records attendance on the Ethereum Sepolia t
 - **Student ID generator:** create a QR code for any student, containing their name and wallet address.
 - **Students and classes:** add and remove students (name and wallet address) and classes (name and teacher).
 - **CSV export:** download all recorded attendance, including the transaction hash for on-chain records.
+- **Setup guide:** a five-step checklist on the dashboard (connect wallet, switch to Sepolia, set up the contract, add students, mark the first attendance) with a button for the next step. It hides itself when finished, and can be hidden or shown again from Settings.
 - **Responsive layout** with a slide-out menu on phones.
 - **Factory reset** in Settings, which clears all local data.
 
