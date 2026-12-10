@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { ethers, isError, type Eip1193Provider } from "ethers";
 import { Html5QrcodeScanner } from "html5-qrcode";
 import { QRCodeCanvas } from "qrcode.react";
+import { BLOCK_ATTEND_ABI, BLOCK_ATTEND_BYTECODE } from "@/lib/blockAttendArtifact";
 import { 
   type LucideIcon,
   LayoutDashboard, 
@@ -97,7 +98,8 @@ export default function Dashboard() {
   const [walletRefresh, setWalletRefresh] = useState(0);
   const [contractAddress, setContractAddress] = useState(DEFAULT_CONTRACT_ADDRESS);
   const [contractInput, setContractInput] = useState("");
-  const [contractMsg, setContractMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [contractMsg, setContractMsg] = useState<{ ok: boolean; text: string; link?: string } | null>(null);
+  const [deployStep, setDeployStep] = useState<"idle" | "wallet" | "mining">("idle");
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
   
@@ -255,11 +257,47 @@ export default function Dashboard() {
         }
       } catch (error) { console.error(error); }
     }
+    selectContract(addr);
+    setContractMsg({ ok: true, text: "Contract saved. The app will now use it." });
+  };
+
+  // Make an address the contract the app uses, and remember it in this browser.
+  const selectContract = (addr: string) => {
     localStorage.setItem(CONTRACT_STORAGE_KEY, addr);
     setContractAddress(addr);
     setContractInput("");
     setWalletRefresh((n) => n + 1);
-    setContractMsg({ ok: true, text: "Contract saved. The app will now use it." });
+  };
+
+  // Deploy a new attendance contract from this page; the connected wallet becomes its teacher.
+  const deployContract = async () => {
+    if (!window.ethereum || !walletAddress) {
+      setContractMsg({ ok: false, text: "Connect your wallet first." });
+      return;
+    }
+    setContractMsg(null);
+    setDeployStep("wallet");
+    try {
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const network = await provider.getNetwork();
+      if (network.chainId !== SEPOLIA_CHAIN_ID) {
+        setContractMsg({ ok: false, text: "Switch MetaMask to the Sepolia network first." });
+        return;
+      }
+      const signer = await provider.getSigner();
+      const factory = new ethers.ContractFactory(BLOCK_ATTEND_ABI, BLOCK_ATTEND_BYTECODE, signer);
+      const contract = await factory.deploy();
+      setDeployStep("mining");
+      await contract.waitForDeployment();
+      const addr = await contract.getAddress();
+      selectContract(addr);
+      setContractMsg({ ok: true, text: "Your attendance contract is ready, and your wallet is its teacher. The app is now using it.", link: `https://sepolia.etherscan.io/address/${addr}` });
+    } catch (error) {
+      console.error(error);
+      setContractMsg({ ok: false, text: describeTxError(error) });
+    } finally {
+      setDeployStep("idle");
+    }
   };
 
   const useDefaultContract = () => {
@@ -520,7 +558,8 @@ export default function Dashboard() {
           );
           if (!walletInfo.teacher) return (
             <div role="status" className={`${base} ${warn}`}>
-              <span>Couldn&apos;t find the attendance contract at {shortAddress(contractAddress)} on Sepolia. Check the contract address under Settings.</span>
+              <span>Couldn&apos;t find the attendance contract at {shortAddress(contractAddress)} on Sepolia. Check the contract address under Settings, or create a new one there.</span>
+              <button onClick={() => setActiveTab("settings")} className={btn}>Open Settings</button>
             </div>
           );
           if (walletInfo.teacher.toLowerCase() !== walletAddress.toLowerCase()) return (
@@ -714,7 +753,21 @@ export default function Dashboard() {
                 {contractAddress.toLowerCase() !== DEFAULT_CONTRACT_ADDRESS.toLowerCase() && (
                   <button onClick={useDefaultContract} className="mt-3 text-xs text-cyan-400 hover:text-cyan-300 underline underline-offset-2">Go back to the default contract</button>
                 )}
-                {contractMsg && <p role="status" className={`mt-3 text-xs ${contractMsg.ok ? "text-emerald-400" : "text-amber-400"}`}>{contractMsg.text}</p>}
+                <div className="mt-6 pt-6 border-t border-slate-700">
+                  <h4 className="text-sm font-bold text-white mb-1">Don&apos;t have a contract yet?</h4>
+                  <p className="text-xs text-slate-400 mb-3">Create your own. Your connected wallet becomes its teacher. You confirm one transaction in MetaMask and pay a small amount of Sepolia test ETH for gas. No other tools needed.</p>
+                  <button onClick={deployContract} disabled={deployStep !== "idle" || !walletAddress || walletInfo?.chainId !== SEPOLIA_CHAIN_ID} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white px-5 py-2 rounded-lg text-sm font-bold">
+                    {deployStep === "wallet" ? "Confirm in MetaMask…" : deployStep === "mining" ? "Creating your contract…" : "Create my attendance contract"}
+                  </button>
+                  {!walletAddress && <p className="mt-2 text-xs text-slate-500">Connect your wallet first.</p>}
+                  {walletAddress && walletInfo && walletInfo.chainId !== SEPOLIA_CHAIN_ID && <p className="mt-2 text-xs text-slate-500">Switch MetaMask to Sepolia first (use the button at the top of the page).</p>}
+                </div>
+                {contractMsg && (
+                  <p role="status" className={`mt-4 text-xs ${contractMsg.ok ? "text-emerald-400" : "text-amber-400"}`}>
+                    {contractMsg.text}
+                    {contractMsg.link && <> <a href={contractMsg.link} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">View on Etherscan</a></>}
+                  </p>
+                )}
               </div>
               <div className="bg-slate-800 rounded-xl border border-slate-700 p-8 mb-6 shadow-xl"><h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><Settings size={20}/> System Settings</h3><div className="flex flex-col sm:flex-row items-center justify-between bg-red-500/10 border border-red-500/20 p-4 rounded-xl gap-4"><div><h4 className="text-red-400 font-bold">Factory Reset</h4><p className="text-xs text-red-300/50">Clears all Students & Local History.</p></div><button onClick={() => { if (confirm("Reset everything?\n\nThis permanently deletes all students, classes and attendance history saved in this browser, and any contract address you saved. Records already on the blockchain are not affected.")) { localStorage.clear(); location.reload(); } }} className="bg-red-500 text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 w-full sm:w-auto justify-center"><Trash2 size={16} /> Reset</button></div></div></div>
         )}
