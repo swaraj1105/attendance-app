@@ -41,9 +41,10 @@ declare global {
   }
 }
 
-// Sepolia address of the attendance contract. Set NEXT_PUBLIC_CONTRACT_ADDRESS to use your own deployment;
-// otherwise the original deployment below is used.
-const CONTRACT_ADDRESS =
+// Default Sepolia address of the attendance contract. Set NEXT_PUBLIC_CONTRACT_ADDRESS to change the default for
+// everyone, or paste an address under Settings to use a different contract in your own browser.
+const CONTRACT_STORAGE_KEY = "blockAttend_contract";
+const DEFAULT_CONTRACT_ADDRESS =
   process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || "0x18A01DC85d47Ae27467EF75610E6e6CA6866A16E";
 
 const ABI = [
@@ -94,6 +95,9 @@ export default function Dashboard() {
   const [walletAddress, setWalletAddress] = useState("");
   const [walletInfo, setWalletInfo] = useState<WalletInfo | null>(null);
   const [walletRefresh, setWalletRefresh] = useState(0);
+  const [contractAddress, setContractAddress] = useState(DEFAULT_CONTRACT_ADDRESS);
+  const [contractInput, setContractInput] = useState("");
+  const [contractMsg, setContractMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
   
@@ -139,6 +143,8 @@ export default function Dashboard() {
     const savedStudents = localStorage.getItem("blockAttend_students");
     const savedClasses = localStorage.getItem("blockAttend_classes");
     const savedBlocks = localStorage.getItem("blockAttend_blocks");
+    const savedContract = localStorage.getItem(CONTRACT_STORAGE_KEY);
+    if (savedContract && ethers.isAddress(savedContract)) setContractAddress(savedContract);
     
     if (savedStudents) setStudents(JSON.parse(savedStudents));
 
@@ -189,7 +195,7 @@ export default function Dashboard() {
         const balance = await provider.getBalance(walletAddress);
         let teacher: string | null = null;
         if (network.chainId === SEPOLIA_CHAIN_ID) {
-          try { teacher = await new ethers.Contract(CONTRACT_ADDRESS, ABI, provider).teacher(); } catch { teacher = null; }
+          try { teacher = await new ethers.Contract(contractAddress, ABI, provider).teacher(); } catch { teacher = null; }
         }
         if (!cancelled) setWalletInfo({ chainId: network.chainId, balance, teacher });
       } catch (error) {
@@ -198,7 +204,7 @@ export default function Dashboard() {
       }
     })();
     return () => { cancelled = true; };
-  }, [walletAddress, walletRefresh]);
+  }, [walletAddress, walletRefresh, contractAddress]);
 
   // Follow account and network changes made inside MetaMask.
   useEffect(() => {
@@ -226,6 +232,42 @@ export default function Dashboard() {
       console.error(error);
       alert("Couldn't switch the network. Open MetaMask and choose Sepolia from the network list.");
     }
+  };
+
+  const saveContract = async () => {
+    const entered = contractInput.trim();
+    if (!ethers.isAddress(entered)) {
+      setContractMsg({ ok: false, text: "That isn't a valid address. It should start with 0x and have 40 more characters." });
+      return;
+    }
+    const addr = ethers.getAddress(entered);
+    // If the wallet is on Sepolia, make sure there really is an attendance contract at this address.
+    if (window.ethereum && walletAddress) {
+      try {
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const network = await provider.getNetwork();
+        if (network.chainId === SEPOLIA_CHAIN_ID) {
+          try { await new ethers.Contract(addr, ABI, provider).teacher(); }
+          catch {
+            setContractMsg({ ok: false, text: "No attendance contract was found at that address on Sepolia. Check the address and try again." });
+            return;
+          }
+        }
+      } catch (error) { console.error(error); }
+    }
+    localStorage.setItem(CONTRACT_STORAGE_KEY, addr);
+    setContractAddress(addr);
+    setContractInput("");
+    setWalletRefresh((n) => n + 1);
+    setContractMsg({ ok: true, text: "Contract saved. The app will now use it." });
+  };
+
+  const useDefaultContract = () => {
+    localStorage.removeItem(CONTRACT_STORAGE_KEY);
+    setContractAddress(DEFAULT_CONTRACT_ADDRESS);
+    setContractInput("");
+    setWalletRefresh((n) => n + 1);
+    setContractMsg({ ok: true, text: "Using the default contract." });
   };
 
   const connectWallet = async () => {
@@ -320,7 +362,7 @@ export default function Dashboard() {
           return false;
         }
         const signer = await provider.getSigner();
-        const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+        const contract = new ethers.Contract(contractAddress, ABI, signer);
         const tx = await contract.markAttendance(studentWallet);
         await tx.wait(); 
         txHash = tx.hash;
@@ -478,7 +520,7 @@ export default function Dashboard() {
           );
           if (!walletInfo.teacher) return (
             <div role="status" className={`${base} ${warn}`}>
-              <span>Couldn&apos;t find the attendance contract at {shortAddress(CONTRACT_ADDRESS)} on Sepolia. Check that the contract address is correct.</span>
+              <span>Couldn&apos;t find the attendance contract at {shortAddress(contractAddress)} on Sepolia. Check the contract address under Settings.</span>
             </div>
           );
           if (walletInfo.teacher.toLowerCase() !== walletAddress.toLowerCase()) return (
@@ -648,7 +690,33 @@ export default function Dashboard() {
         )}
 
         {activeTab === "settings" && (
-            <div className="max-w-2xl mx-auto"><div className="bg-slate-800 rounded-xl border border-slate-700 p-8 mb-6 shadow-xl"><h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><Settings size={20}/> System Settings</h3><div className="flex flex-col sm:flex-row items-center justify-between bg-red-500/10 border border-red-500/20 p-4 rounded-xl gap-4"><div><h4 className="text-red-400 font-bold">Factory Reset</h4><p className="text-xs text-red-300/50">Clears all Students & Local History.</p></div><button onClick={() => { if (confirm("Reset everything?\n\nThis permanently deletes all students, classes and attendance history saved in this browser. Records already on the blockchain are not affected.")) { localStorage.clear(); location.reload(); } }} className="bg-red-500 text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 w-full sm:w-auto justify-center"><Trash2 size={16} /> Reset</button></div></div></div>
+            <div className="max-w-2xl mx-auto">
+              <div className="bg-slate-800 rounded-xl border border-slate-700 p-8 mb-6 shadow-xl">
+                <h3 className="text-lg font-bold text-white mb-1 flex items-center gap-2"><Settings size={20}/> Attendance Contract</h3>
+                <p className="text-xs text-slate-400 mb-4">Attendance is recorded on this Sepolia contract. Only the teacher wallet of the contract can mark attendance.</p>
+                <div className="bg-slate-900 border border-slate-700 rounded-xl p-4 mb-4">
+                  <div className="flex items-center justify-between gap-3 mb-2">
+                    <span className="text-xs uppercase tracking-wider text-slate-500">Current contract</span>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">
+                      {contractAddress.toLowerCase() === DEFAULT_CONTRACT_ADDRESS.toLowerCase() ? "Default" : "Custom"}
+                    </span>
+                  </div>
+                  <p className="font-mono text-xs text-slate-200 break-all">{contractAddress}</p>
+                  {walletInfo?.teacher && (
+                    <p className="mt-3 text-xs text-slate-400">Teacher wallet: <span className="font-mono text-slate-300 break-all">{walletInfo.teacher}</span></p>
+                  )}
+                </div>
+                <label htmlFor="contract-input" className="block text-xs text-slate-400 mb-2">Use a different contract</label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input id="contract-input" value={contractInput} onChange={(e) => { setContractInput(e.target.value); setContractMsg(null); }} placeholder="Paste a contract address (0x…)" spellCheck={false} autoComplete="off" className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-500" />
+                  <button onClick={saveContract} disabled={!contractInput.trim()} className="bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white px-5 py-2 rounded-lg text-sm font-bold">Save</button>
+                </div>
+                {contractAddress.toLowerCase() !== DEFAULT_CONTRACT_ADDRESS.toLowerCase() && (
+                  <button onClick={useDefaultContract} className="mt-3 text-xs text-cyan-400 hover:text-cyan-300 underline underline-offset-2">Go back to the default contract</button>
+                )}
+                {contractMsg && <p role="status" className={`mt-3 text-xs ${contractMsg.ok ? "text-emerald-400" : "text-amber-400"}`}>{contractMsg.text}</p>}
+              </div>
+              <div className="bg-slate-800 rounded-xl border border-slate-700 p-8 mb-6 shadow-xl"><h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><Settings size={20}/> System Settings</h3><div className="flex flex-col sm:flex-row items-center justify-between bg-red-500/10 border border-red-500/20 p-4 rounded-xl gap-4"><div><h4 className="text-red-400 font-bold">Factory Reset</h4><p className="text-xs text-red-300/50">Clears all Students & Local History.</p></div><button onClick={() => { if (confirm("Reset everything?\n\nThis permanently deletes all students, classes and attendance history saved in this browser, and any contract address you saved. Records already on the blockchain are not affected.")) { localStorage.clear(); location.reload(); } }} className="bg-red-500 text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 w-full sm:w-auto justify-center"><Trash2 size={16} /> Reset</button></div></div></div>
         )}
 
       </main>
