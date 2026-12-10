@@ -80,7 +80,7 @@ const ABI = [
 
 1. Open the app and click **Connect Wallet** at the bottom of the sidebar.
 2. Add your classes under **Classes** and your students under **Students**. Each student needs a wallet address.
-3. To mark attendance by hand, open **Mark & Mine**, choose the class, student, date and status, and submit. Confirm the transaction in MetaMask.
+3. To mark attendance by hand, open **Mark Attendance**, choose the class, student, date and status, and submit. Confirm the transaction in MetaMask.
 4. To use QR codes, open **QR Scanner**, pick a student under "Student ID Generator" and show the code. On the teacher's device, press **Start Camera** and scan it.
 5. Watch the **Dashboard** for new records, and use **Download CSV** on the Recent Activity card to export them.
 
