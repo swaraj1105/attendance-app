@@ -322,7 +322,7 @@ export default function Dashboard() {
         alert(isError(error, "ACTION_REJECTED") ? "Wallet connection was cancelled." : "Couldn't connect to MetaMask. Unlock it and try again.");
       }
     } else {
-      alert("Please install MetaMask");
+      alert("MetaMask isn't installed. Install the MetaMask browser extension, then reload this page.");
     }
   };
 
@@ -365,9 +365,9 @@ export default function Dashboard() {
   };
 
   const downloadCSV = () => {
-    if (recentBlocks.length === 0) return alert("No data to export!");
+    if (recentBlocks.length === 0) return alert("There are no attendance records to export yet.");
     const headers = ["Student Name", "Class Name", "Date", "Status", "Blockchain Transaction Hash"];
-    const rows = recentBlocks.map(record => [`"${record.studentName}"`, `"${record.className}"`, `"${record.date}"`, `"${record.status}"`, `"${record.hash}"`]);
+    const rows = recentBlocks.map(record => [`"${record.studentName}"`, `"${record.className}"`, `"${record.date}"`, `"${record.status}"`, `"${record.hash === "Off-Chain Record" ? "Not on blockchain (saved in this browser only)" : record.hash}"`]);
     const csvContent = [headers.join(","), ...rows.map(e => e.join(","))].join("\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -380,7 +380,7 @@ export default function Dashboard() {
   };
 
   const processAttendance = async (studentWallet: string, classId: string, statusType: string, dateOverride?: string) => {
-    if (!walletAddress) { alert("Connect Wallet First!"); return false; }
+    if (!walletAddress) { alert("Connect your wallet first, using the Connect Wallet button."); return false; }
     const studentObj = students.find(s => s.wallet === studentWallet);
     const classObj = classes.find(c => c.id === classId);
     const sName = studentObj ? studentObj.name : "QR Scanned Student";
@@ -391,10 +391,10 @@ export default function Dashboard() {
     try {
       let txHash = "Off-Chain Record";
       if (statusType === "Absent") {
-        setStatus("💾 Recording Absence (Local)...");
+        setStatus("💾 Saving the absence in this browser...");
         await new Promise(r => setTimeout(r, 800));
       } else {
-        setStatus("⛏️ Mining Block to Chain...");
+        setStatus("⛓️ Saving to the blockchain. Confirm in MetaMask, then wait a few seconds...");
         if (!window.ethereum) throw new Error("MetaMask not found");
         const provider = new ethers.BrowserProvider(window.ethereum);
         const network = await provider.getNetwork();
@@ -425,7 +425,7 @@ export default function Dashboard() {
 
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if(!selectedStudentWallet || !selectedClassId || !attendanceDate) return alert("Select all fields");
+    if(!selectedStudentWallet || !selectedClassId || !attendanceDate) return alert("Please choose a class, a student and a date.");
     await processAttendance(selectedStudentWallet, selectedClassId, attendanceStatus, attendanceDate);
   };
 
@@ -446,7 +446,7 @@ export default function Dashboard() {
         const data = JSON.parse(decodedText);
         if(data.wallet) {
             const targetClass = selectedClassId || (classes[0] ? classes[0].id : "");
-            if(!targetClass) return alert("Please create a class first!");
+            if(!targetClass) return alert("Please add a class first, on the Classes tab.");
             if(confirm(`Found Student: ${data.name || "Unknown"}\nWallet: ${data.wallet}\n\nMark Present for TODAY?`)) {
                  await processAttendance(data.wallet, targetClass, "Present", todayLocal());
             }
@@ -458,7 +458,7 @@ export default function Dashboard() {
                 await processAttendance(decodedText, targetClass, "Present");
              }
         } else {
-            alert("Invalid QR Code Format");
+            alert("That isn't a BlockAttend student QR code.");
         }
     }
   };
@@ -535,7 +535,7 @@ export default function Dashboard() {
 
         <nav className="space-y-1 mt-10 md:mt-0">
           <SidebarItem id="dashboard" icon={LayoutDashboard} label="Dashboard" />
-          <SidebarItem id="attendance" icon={CheckCircle} label="Mark & Mine" />
+          <SidebarItem id="attendance" icon={CheckCircle} label="Mark Attendance" />
           <SidebarItem id="qr" icon={QrCode} label="QR Scanner" />
           <SidebarItem id="students" icon={Users} label="Students" />
           <SidebarItem id="classes" icon={BookOpen} label="Classes" />
@@ -558,7 +558,7 @@ export default function Dashboard() {
           <h1 className="text-2xl font-bold text-white capitalize">{activeTab === 'qr' ? 'QR Manager' : activeTab}</h1>
           <div className="flex items-center gap-3">
              <div className="text-xs font-mono text-green-400 bg-green-900/20 px-3 py-1 rounded-full border border-green-900/50 flex items-center gap-2">
-               <Activity size={12} /> Sepolia Network
+               <Activity size={12} /> Sepolia Test Network
              </div>
           </div>
         </header>
@@ -656,7 +656,7 @@ export default function Dashboard() {
                 <div className="absolute right-0 bottom-0 p-4 opacity-10 group-hover:opacity-20 group-hover:scale-110 transition-all"><Box size={64} className="text-purple-400" /></div>
               </div>
               <div className="bg-slate-800 p-6 rounded-2xl border border-slate-700 relative overflow-hidden group hover:border-cyan-500/50 transition-all">
-                <div className="relative z-10"><div className="text-slate-400 text-xs uppercase tracking-wider font-bold mb-1">Blocks Mined</div><div className="text-3xl font-black text-cyan-400">{recentBlocks.filter(b => b.hash !== "Off-Chain Record").length}</div></div>
+                <div className="relative z-10"><div className="text-slate-400 text-xs uppercase tracking-wider font-bold mb-1">Saved on Blockchain</div><div className="text-3xl font-black text-cyan-400">{recentBlocks.filter(b => b.hash !== "Off-Chain Record").length}</div></div>
                 <div className="absolute right-0 bottom-0 p-4 opacity-10 group-hover:opacity-20 group-hover:scale-110 transition-all"><Activity size={64} className="text-cyan-400" /></div>
               </div>
               <div className="bg-slate-800 p-6 rounded-2xl border border-slate-700 relative overflow-hidden group hover:border-green-500/50 transition-all">
@@ -695,7 +695,7 @@ export default function Dashboard() {
               
               {/* Chart */}
               <div className="bg-slate-800 rounded-2xl border border-slate-700 p-6 shadow-xl">
-                 <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><Activity size={18} className="text-slate-400"/> Weekly Trend</h3>
+                 <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><Activity size={18} className="text-slate-400"/> Attendance by Weekday</h3>
                  <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={chartData}>
@@ -744,7 +744,7 @@ export default function Dashboard() {
 
         {activeTab === "attendance" && (
           <div className="max-w-xl mx-auto bg-slate-800 p-6 md:p-8 rounded-2xl border border-slate-700 shadow-2xl">
-            <h2 className="text-xl font-bold text-white mb-6 flex items-center gap-2"><CheckCircle className="text-cyan-400" /> Manual Entry</h2>
+            <h2 className="text-xl font-bold text-white mb-6 flex items-center gap-2"><CheckCircle className="text-cyan-400" /> Mark Attendance</h2>
             <form onSubmit={handleManualSubmit} className="space-y-5">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div><label className="block text-sm font-medium text-slate-400 mb-2">Class</label><select className="w-full bg-slate-900 border border-slate-600 rounded-lg p-3 text-white outline-none" onChange={(e) => setSelectedClassId(e.target.value)} value={selectedClassId}><option value="">-- Select --</option>{classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}</select></div>
@@ -764,7 +764,7 @@ export default function Dashboard() {
                     <button type="button" onClick={() => setAttendanceStatus("Late")} className={`p-3 rounded-lg border flex flex-col items-center gap-1 ${attendanceStatus === "Late" ? "bg-yellow-500/20 border-yellow-500 text-yellow-400" : "bg-slate-900 border-slate-700 text-slate-400"}`}><Clock size={20} /> <span className="text-xs font-bold">Late</span></button>
                     <button type="button" onClick={() => setAttendanceStatus("Absent")} className={`p-3 rounded-lg border flex flex-col items-center gap-1 ${attendanceStatus === "Absent" ? "bg-red-500/20 border-red-500 text-red-400" : "bg-slate-900 border-slate-700 text-slate-400"}`}><XCircle size={20} /> <span className="text-xs font-bold">Absent</span></button>
               </div></div>
-              <button type="submit" disabled={loading} className={`w-full py-4 rounded-xl font-bold text-white transition-all ${loading ? "bg-slate-600 cursor-wait" : "bg-gradient-to-r from-cyan-600 to-blue-600 hover:scale-[1.02] shadow-lg shadow-cyan-500/20"}`}>{loading ? "Processing..." : attendanceStatus === "Absent" ? "Record Absence" : "Mark & Mine"}</button>
+              <button type="submit" disabled={loading} className={`w-full py-4 rounded-xl font-bold text-white transition-all ${loading ? "bg-slate-600 cursor-wait" : "bg-gradient-to-r from-cyan-600 to-blue-600 hover:scale-[1.02] shadow-lg shadow-cyan-500/20"}`}>{loading ? "Processing..." : attendanceStatus === "Absent" ? "Record Absence" : "Mark Attendance"}</button>
             </form>
             {status && <div className="mt-6 p-4 bg-slate-900 rounded-lg border border-slate-700 text-center text-sm text-cyan-400 font-mono animate-pulse">{status}</div>}
           </div>
@@ -837,7 +837,7 @@ export default function Dashboard() {
                   <button onClick={() => { setGuideVisible(true); setActiveTab("dashboard"); }} className="shrink-0 rounded-lg bg-slate-700 hover:bg-slate-600 px-4 py-2 text-xs font-bold text-white">Show the setup guide</button>
                 </div>
               )}
-              <div className="bg-slate-800 rounded-xl border border-slate-700 p-8 mb-6 shadow-xl"><h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><Settings size={20}/> System Settings</h3><div className="flex flex-col sm:flex-row items-center justify-between bg-red-500/10 border border-red-500/20 p-4 rounded-xl gap-4"><div><h4 className="text-red-400 font-bold">Factory Reset</h4><p className="text-xs text-red-300/50">Clears all Students & Local History.</p></div><button onClick={() => { if (confirm("Reset everything?\n\nThis permanently deletes all students, classes and attendance history saved in this browser, and any contract address you saved. Records already on the blockchain are not affected.")) { localStorage.clear(); location.reload(); } }} className="bg-red-500 text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 w-full sm:w-auto justify-center"><Trash2 size={16} /> Reset</button></div></div></div>
+              <div className="bg-slate-800 rounded-xl border border-slate-700 p-8 mb-6 shadow-xl"><h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><Settings size={20}/> System Settings</h3><div className="flex flex-col sm:flex-row items-center justify-between bg-red-500/10 border border-red-500/20 p-4 rounded-xl gap-4"><div><h4 className="text-red-400 font-bold">Factory Reset</h4><p className="text-xs text-red-300/50">Deletes all students, classes, records and your saved contract from this browser.</p></div><button onClick={() => { if (confirm("Reset everything?\n\nThis permanently deletes all students, classes and attendance history saved in this browser, and any contract address you saved. Records already on the blockchain are not affected.")) { localStorage.clear(); location.reload(); } }} className="bg-red-500 text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 w-full sm:w-auto justify-center"><Trash2 size={16} /> Reset</button></div></div></div>
         )}
 
       </main>
